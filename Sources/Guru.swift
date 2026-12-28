@@ -38,46 +38,57 @@ struct Stats {
     var label: String { scope + " · " + filters.position }
 }
 
+struct CardAdvice {
+    struct Evidence {
+        let source: Stats
+        let row: Stat
+        fileprivate let index: Int
+        var usable: Bool { row.usable(minimum:source.filters.minimum) }
+    }
+
+    let id: String
+    fileprivate(set) var evidence: Evidence?
+    var call: String {
+        guard let evidence else { return "No data" }
+        return evidence.row.call(minimum:evidence.source.filters.minimum)
+    }
+
+    // Keep the first qualifying row. Otherwise show the largest available
+    // sample from one table, without adding overlapping observations.
+    fileprivate mutating func consider(_ source: Stats, index: Int) {
+        guard evidence?.usable != true, let row = source.row(id) else { return }
+        let candidate = Evidence(source:source,row:row,index:index)
+        if let current = evidence, !candidate.usable,
+           (row.mulliganCount ?? 0) <= (current.row.mulliganCount ?? 0) { return }
+        evidence = candidate
+    }
+}
+
 struct Advice {
-    // Sources are ordered by preference. Pooling only fills gaps and never
-    // adds counts from overlapping HSGuru tables.
-    private(set) var tables: [Stats]
-    init(_ first: Stats) { tables = [first] }
+    private(set) var cards: [CardAdvice]
+    private(set) var inspected: [Stats] = []
+
+    init(_ first: Stats, for hand: Hand) {
+        cards = hand.ids.map { CardAdvice(id:$0) }
+        add(first)
+    }
 
     mutating func add(_ next: Stats) {
-        let first = tables[0]
-        guard first.opponentClass == next.opponentClass,
-              first.filters == next.filters ||
-              (first.filters.allowPooling && next.filters == first.filters.bothPositions) else { return }
-        tables.append(next)
-    }
-
-    private func index(_ id: String) -> Int {
-        var best = 0, count = -1
-        for (i, table) in tables.enumerated() {
-            guard let row = table.row(id) else { continue }
-            if row.usable(minimum:table.filters.minimum) { return i }
-            let samples = row.mulliganCount ?? 0
-            if samples > count { count = samples; best = i }
+        if let first = inspected.first {
+            guard first.opponentClass == next.opponentClass,
+                  first.filters == next.filters ||
+                  (first.filters.allowPooling && next.filters == first.filters.bothPositions) else { return }
         }
-        return best
+        for i in cards.indices { cards[i].consider(next,index:inspected.count) }
+        inspected.append(next)
     }
 
-    func source(_ id: String) -> Stats { tables[index(id)] }
-    func call(_ id: String) -> String {
-        let table = source(id)
-        return table.row(id)?.call(minimum:table.filters.minimum) ?? "No data"
+    var used: [Stats] {
+        let indices = Set(cards.compactMap { $0.evidence?.index })
+        return inspected.indices.filter { indices.contains($0) }.map { inspected[$0] }
     }
-    func used(_ hand: Hand) -> [Stats] {
-        let indices = Set(hand.ids.map(index))
-        return tables.indices.filter { indices.contains($0) }.map { tables[$0] }
-    }
-    func rated(_ hand: Hand) -> Int {
-        hand.ids.filter { id in
-            let table = source(id)
-            return table.row(id)?.usable(minimum:table.filters.minimum) == true
-        }.count
-    }
+    var rated: Int { cards.filter { $0.evidence?.usable == true }.count }
+    var allOpponents: Bool { inspected.first?.opponentClass == "any" }
 
     @MainActor
     static func lookup(_ hand:Hand, subject:Subject, anyClass:Bool,
@@ -88,7 +99,7 @@ struct Advice {
             candidates.append(Subject(identity:subject.identity,deckID:subject.deckID,filters:subject.filters.bothPositions))
         }
         var classData: Advice?
-        var lastError: Error = GuruError.noData
+        var lastError: Error?
         for opponent in anyClass ? [hand.opponent,"any"] : [hand.opponent] {
             var result: Advice?
             for candidate in candidates {
@@ -100,9 +111,9 @@ struct Advice {
                         try Task.checkCancellation()
                         guard table.opponentClass == opponent, table.filters == candidate.filters,
                               table.deckId == (exact ? candidate.deckID : nil) else { throw GuruError.invalid }
-                        if result == nil { result = Advice(table) } else { result?.add(table) }
+                        if result == nil { result = Advice(table,for:hand) } else { result?.add(table) }
                         if let result {
-                            let rated = result.rated(hand)
+                            let rated = result.rated
                             if rated == hand.ids.count { return result }
                             if rated > 0 { progress(result) }
                         }
@@ -112,7 +123,9 @@ struct Advice {
                         if let problem = error as? GuruError {
                             switch problem {
                             case .verify, .restricted:
-                                if let result, result.rated(hand) > 0 { return result }
+                                if let partial = result ?? classData, partial.rated == 0, !partial.used.isEmpty {
+                                    progress(partial)
+                                }
                                 throw problem
                             default: break
                             }
@@ -121,16 +134,25 @@ struct Advice {
                     }
                 }
             }
-            if let result, result.rated(hand) > 0 { return result }
+            if let result, result.rated > 0 {
+                // Progress already delivered the usable cards. Preserve the failure
+                // when the remaining requests could not complete the hand.
+                if let lastError { throw lastError }
+                return result
+            }
             if opponent == hand.opponent {
                 // Broaden the class only for an explicitly enabled, verified
                 // low-sample result, never just because a request failed.
-                guard let result else { throw lastError }
+                guard let result else { throw lastError ?? GuruError.noData }
                 classData = result
             }
         }
-        if let classData, classData.tables.contains(where:{ $0.games > 0 }) { return classData }
-        throw lastError
+        if let lastError {
+            if let classData, !classData.used.isEmpty { progress(classData) }
+            throw lastError
+        }
+        if let classData, classData.inspected.contains(where:{ $0.games > 0 }) { return classData }
+        throw GuruError.noData
     }
 }
 
@@ -169,7 +191,7 @@ enum GuruError: Error, LocalizedError {
         case .noData: return "No usable HSGuru sample for these filters."
         case .unknown: return "HSGuru couldn’t identify this deck’s archetype."
         case .invalid: return "Couldn’t verify HSGuru’s table or filters."
-        case .verify: return "Open HSGuru to finish browser verification, then retry."
+        case .verify: return "Choose Connect to verify HSGuru and resume."
         case .timeout: return "HSGuru’s table didn’t load in time."
         case .restricted: return "HSGuru restricted these filters."
         }

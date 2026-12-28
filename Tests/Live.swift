@@ -21,14 +21,14 @@ import Cocoa
                 let subject = try await browser.subject(who)
                 print("Deck ID", subject.deckID as Any)
                 let hand = Hand(deck:Deck(name:name,code:code),opponent:"PRIEST",ids:["JAIL_511","CATA_190h","JAIL_513"])
-                let advice = try await browser.advice(hand,subject:subject,anyClass:false)
-                let st = advice.used(hand)[0]
+                let advice = try await Advice.lookup(hand,subject:subject,anyClass:false,fetch:browser.table)
+                guard let st = advice.used.first else { exit(1) }
                 print(st.scope,st.games,st.updated ?? "no timestamp",st.opponentClass)
-                for id in hand.ids {
-                    print(Card(id).name, st.row(id) as Any, advice.source(id).label, advice.call(id))
+                for card in advice.cards {
+                    print(Card(card.id).name,card.evidence?.row as Any,card.evidence?.source.label ?? "—",card.call)
                 }
                 print("Elapsed", -start.timeIntervalSinceNow)
-                guard st.opponentClass == "PRIEST",advice.rated(hand) > 0 else { exit(1) }
+                guard st.opponentClass == "PRIEST",advice.rated > 0 else { exit(1) }
                 guard let menu, let top = menu.ranks.first(where:{ $0.value == "top_legend" }) else {
                     print("Missing Top 1k option")
                     exit(1)
@@ -38,12 +38,11 @@ import Cocoa
                     let selection = FilterSelection(rank:top,period:period)
                     let filters = try await browser.resolve(selection,hand:hand)
                     let filtered = try await browser.subject(who,filters:filters)
-                    let result = try await browser.advice(hand,subject:filtered,anyClass:false)
-                    guard result.used(hand).allSatisfy({ ($0.filters == filters || $0.filters == filters.bothPositions) && $0.opponentClass == "PRIEST" }) else { exit(1) }
-                    print(filters.summary, "minimum", filters.minimum, result.rated(hand),"rated cards")
-                    for id in hand.ids {
-                        let source = result.source(id)
-                        print(Card(id).name,source.label,source.row(id)?.mulliganCount ?? 0,result.call(id))
+                    let result = try await Advice.lookup(hand,subject:filtered,anyClass:false,fetch:browser.table)
+                    guard result.inspected.allSatisfy({ ($0.filters == filters || $0.filters == filters.bothPositions) && $0.opponentClass == "PRIEST" }) else { exit(1) }
+                    print(filters.summary, "minimum", filters.minimum, result.rated,"rated cards")
+                    for card in result.cards {
+                        print(Card(card.id).name,card.evidence?.source.label ?? "—",card.evidence?.row.mulliganCount ?? 0,card.call)
                     }
                 }
                 let coinHand = Hand(deck:hand.deck,opponent:hand.opponent,ids:hand.ids + ["EX1_302"])

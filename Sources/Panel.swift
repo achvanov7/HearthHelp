@@ -2,19 +2,20 @@ import SwiftUI
 import AppKit
 
 @MainActor final class Model: ObservableObject {
-    @Published var hand: Hand?
-    @Published var subject: Subject?
-    @Published var stats: Advice?
-    @Published var checkingMore = false
-    @Published var failure: String?
-    @Published var example = false
+    @Published private(set) var lookup: LookupState
+    var hand: Hand? { lookup.offer?.hand }
+    var example: Bool { lookup.offer?.example == true }
+    var subject: Subject? { lookup.subject }
+    var stats: Advice? { lookup.advice }
+    var checkingMore: Bool { lookup.checkingMore }
+    var failure: String? { lookup.failure }
+    var connecting: Bool { lookup.connecting }
+    var connected: Bool { lookup.connected }
+    var verification: Bool { lookup.verification }
     @Published var logsFound = true
     @Published var anyClass = UserDefaults.standard.bool(forKey:"includeAll") {
         didSet { UserDefaults.standard.set(anyClass, forKey:"includeAll") }
     }
-    @Published var connecting = false
-    @Published var connected = false
-    @Published var verification = false
     @Published var selection: FilterSelection {
         didSet { defaults.set(try? JSONEncoder().encode(selection),forKey:"guruSelection") }
     }
@@ -38,20 +39,21 @@ import AppKit
     @Published var previewHand = 3
     @Published var previewCount = 0
     var preview: (Int) -> Void = { _ in }
-    private lazy var browser: Direct = {
+    private lazy var session: Lookup = {
         let reader = Direct()
         reader.onMenu = { [weak self] menu in
             guard let self, self.menu != menu else { return }
             self.menu = menu
             self.defaults.set(try? JSONEncoder().encode(menu),forKey:"guruMenu")
         }
-        return reader
+        let session = Lookup(reader:reader, state:lookup)
+        session.onChange = { [weak self] state in self?.lookup = state }
+        return session
     }()
-    private let api = Guru()
-    private var task: Task<Void,Never>?
     var hide: () -> Void = {}
 
-    init(defaults:UserDefaults = .standard) {
+    init(defaults:UserDefaults = .standard, lookup:LookupState = LookupState()) {
+        self.lookup = lookup
         self.defaults = defaults
         selection = defaults.data(forKey:"guruSelection").flatMap {
             try? JSONDecoder().decode(FilterSelection.self,from:$0)
@@ -63,72 +65,13 @@ import AppKit
 
     func clear() {
         previewCount = 0
-        task?.cancel()
-        browser.stop()
-        connecting = false
-        subject = nil
-        stats = nil
-        checkingMore = false
-        hand = nil
-        failure = nil
-        example = false
+        session.clear()
     }
-    func connect() {
-        let pending = hand, preview = example
-        task?.cancel()
-        connecting = true
-        failure = nil
-        task = Task {
-            do {
-                try await browser.connect()
-                try Task.checkCancellation()
-                connected = true
-                verification = false
-                connecting = false
-                if let pending { load(pending,preview:preview) }
-            } catch {
-                if !Task.isCancelled {
-                    connected = false
-                    connecting = false
-                    failure = error.localizedDescription
-                }
-            }
-        }
-    }
+    func connect() { session.connect() }
+    func retry() { session.retry() }
     func load(_ offer: Hand, preview: Bool = false) {
-        clear()
-        verification = false
-        hand = offer
-        example = preview
-        let selected = selection
-        task = Task {
-            do {
-                let identity = try await api.identify(offer.deck)
-                try Task.checkCancellation()
-                let filters = try await browser.resolve(selected,hand:offer)
-                try Task.checkCancellation()
-                subject = Subject(identity:identity,deckID:nil,filters:filters)
-                let found = try await browser.subject(identity,filters:filters)
-                try Task.checkCancellation()
-                subject = found
-                let result = try await browser.advice(offer,subject:found,anyClass:anyClass) { partial in
-                    self.checkingMore = true
-                    self.stats = partial
-                }
-                try Task.checkCancellation()
-                checkingMore = false
-                stats = result
-                connected = true
-                verification = false
-            } catch {
-                if !Task.isCancelled {
-                    checkingMore = false
-                    verification = browser.needsVerification
-                    if verification { connected = false }
-                    failure = error.localizedDescription
-                }
-            }
-        }
+        previewCount = 0
+        session.load(Offer(hand:offer,selection:selection,anyClass:anyClass,example:preview))
     }
 }
 
@@ -453,7 +396,9 @@ struct Panel: View {
     }
 
     @ViewBuilder func details(_ hand: Hand) -> some View {
-        let used = model.stats?.used(hand) ?? []
+        let advice = model.stats
+        let used = advice?.used ?? []
+        let links = used.isEmpty ? advice?.inspected ?? [] : used
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 Text(model.subject?.identity.name ?? hand.deck.name)
@@ -461,25 +406,29 @@ struct Panel: View {
                 Spacer(minLength:8)
                 Text("vs " + className(hand.opponent)).foregroundStyle(Ink.brass).fixedSize()
             }.font(.system(size:16,weight:.semibold))
-            if let st = used.first {
+            if let st = links.first {
                 let common = st.filters
                 Text("\(common.rank.title) · \(common.period.title) · Min. \(common.minimum) per card")
                     .foregroundStyle(Ink.text)
-                if used.count == 1 {
+                if used.isEmpty {
+                    Text("No matching cards in the checked tables")
+                } else if used.count == 1 {
                     Text("\(st.label) · \(st.games.formatted()) games")
                 }
                 let age = used.count == 1 ? st.updated.map { " · " + $0 } ?? "" : ""
                 Text("HSGuru" + age + " · Impact in percentage points (pp)")
                 if st.opponentClass == "any" { notice("All opponents · Insufficient class data") }
                 if model.checkingMore { Text("Checking remaining cards…") }
-            } else if let failure = model.failure { notice(failure) }
-            else { Text(model.subject == nil ? "Identifying your deck…" : "Checking matchup samples…") }
+            } else if model.failure == nil && !model.connecting {
+                Text(model.subject == nil ? "Identifying your deck…" : "Checking matchup samples…")
+            }
+            if let failure = model.failure { notice(failure) }
         }.font(.system(size:12)).foregroundStyle(Ink.quiet).padding(.vertical,16)
         ForEach(Array(hand.ids.enumerated()),id:\.offset) { index,id in
             rule
-            let source = model.stats?.source(id)
-            let stat = source?.row(id)
-            let verdict = model.stats.map { Verdict(id:id,advice:$0) }
+            let card = advice?.cards[index]
+            let stat = card?.evidence?.row
+            let verdict = card.map(Verdict.init)
             HStack(spacing:8) {
                 Text(String(index+1)).font(.system(size:12)).monospacedDigit().foregroundStyle(Ink.quiet)
                 VStack(alignment:.leading,spacing:4) {
@@ -489,7 +438,7 @@ struct Panel: View {
                         Text(score + n.formatted() + (n == 1 ? " sample" : " samples"))
                             .font(.system(size:12)).monospacedDigit().foregroundStyle(Ink.quiet)
                     }
-                    if used.count > 1, let source {
+                    if used.count > 1, let source = card?.evidence?.source {
                         Text(source.label)
                             .font(.system(size:11)).foregroundStyle(Ink.quiet)
                     }
@@ -505,11 +454,11 @@ struct Panel: View {
         rule
         HStack(spacing:16) {
             if let s = model.subject {
-                if used.count > 1 {
-                    Menu("HSGuru sources") {
-                        ForEach(used.indices,id:\.self) { i in
-                            let table = used[i]
-                            let query = Subject(identity:s.identity,deckID:s.deckID,filters:table.filters)
+                if !links.isEmpty && used.count != 1 {
+                    Menu(used.isEmpty ? "Checked tables" : "HSGuru sources") {
+                        ForEach(links.indices,id:\.self) { i in
+                            let table = links[i]
+                            let query = Subject(identity:s.identity,deckID:table.deckId,filters:table.filters)
                             let label = table.label + " · " + table.games.formatted() + " games"
                             link(label + (table.updated.map { " · " + $0 } ?? "") + " ↗",query.link(for:hand,exact:table.deckId != nil,opponent:table.opponentClass))
                         }
@@ -523,7 +472,7 @@ struct Panel: View {
             }
             Spacer()
             if model.verification || model.connecting { connectButton }
-            else if model.failure != nil { Button("Retry") { model.load(hand,preview:model.example) } }
+            else if model.failure != nil { Button("Retry") { model.retry() } }
             if model.example { Button("Back") { model.clear() } }
         }.font(.system(size:12,weight:.semibold)).padding(.top,16)
     }

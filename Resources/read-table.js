@@ -47,22 +47,9 @@
   const ranks = options("rank"), periods = options("period");
   if (ranks === false || periods === false) return result("invalid");
   const menu = ranks && periods ? {ranks, periods} : null;
-  const headers = [...table.querySelectorAll("thead th")];
-  const column = key => headers.findIndex(h => h.querySelector('[phx-value-sort_by="' + key + '"]'));
-  const impact = column("mull_impact"), count = column("mull_count");
-  if (impact < 0 || count < 0) return result("invalid");
-  const rows = [];
-  for (const tr of table.querySelectorAll("tbody tr")) {
-    const link = tr.querySelector('a[href*="/card/"][aria-label]');
-    if (!link) continue;
-    const cardName = link.getAttribute("aria-label").replace(/^\s*\S*x\s+/i, "").trim();
-    const raw = tr.cells[impact]?.textContent.trim().replace(/−/g,"-").replace(/%$/,"").trim() || "";
-    const sample = tr.cells[count]?.textContent.replace(/[,\s]/g,"") || "";
-    const dbfId = Number(link.pathname.split("/").pop()) || null;
-    const mulliganImpact = /^[+-]?\d+(\.\d+)?$/.test(raw) ? Number(raw) : null;
-    const mulliganCount = /^\d+$/.test(sample) ? Number(sample) : null;
-    rows.push({cardName,dbfId,mulliganImpact,mulliganCount});
-  }
+  const parsed = readMulliganRows(table);
+  if (!parsed) return result("invalid");
+  const rows = parsed.map(row => row.stat);
   const intro = text.split(/MULLIGAN IMPACT/i)[0];
   const games = intro.match(/Games:\s*([0-9,]+)/i)?.[1];
   const updated = intro.match(/(?:\d+|an?|about an?) (?:seconds?|minutes?|hours?|days?) ago|just now/i)?.[0];

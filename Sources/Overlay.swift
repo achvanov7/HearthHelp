@@ -47,12 +47,11 @@ struct Verdict {
         self.samples = samples
         self.position = position
     }
-    init(id: String, advice: Advice) {
-        let source = advice.source(id)
-        let stat = source.row(id)
-        let call = advice.call(id)
-        self.init(name:Card(id).name,call:call,impact:call == "Low data" ? nil : stat?.mulliganImpact,
-                  samples:stat?.mulliganCount,position:stat == nil ? nil : source.filters.position)
+    init(_ card: CardAdvice) {
+        let evidence = card.evidence
+        self.init(name:Card(card.id).name,call:card.call,
+                  impact:evidence?.usable == true ? evidence?.row.mulliganImpact : nil,
+                  samples:evidence?.row.mulliganCount,position:evidence?.source.filters.position)
     }
     var score: String { impact.map { String(format:"%+.1f pp",$0) } ?? "" }
 
@@ -187,19 +186,20 @@ struct HandHUD: View {
     private var live: Hand? { model.example ? nil : model.hand }
     var body: some View {
         if let hand = live {
+            let issue = model.verification ? "HSGuru needs verification · Open HearthHelp in the menu bar" :
+                model.failure.map { $0 + "  Open HearthHelp for details." }
+            let status = model.connecting ? "Connecting to HSGuru…" : issue
             if let stats = model.stats {
-                let all = stats.tables[0].opponentClass == "any"
-                let message = [all ? "All opponents" : nil,
+                let all = stats.allOpponents
+                let message = [all ? "All opponents" : nil, status,
                                model.checkingMore ? "Checking remaining cards…" : nil].compactMap { $0 }.joined(separator:" · ")
-                LabelLayer(labels:hand.ids.map { Verdict(id:$0,advice:stats) },
+                LabelLayer(labels:stats.cards.map(Verdict.init),
                            message:message.isEmpty ? nil : message,
-                           warning:all,placement:model.placement)
+                           warning:all || issue != nil,placement:model.placement)
             } else {
                 let loading = "Checking HSGuru against \(className(hand.opponent))…"
-                let error = model.verification ? "HSGuru needs verification · Open HearthHelp in the menu bar" :
-                    model.failure.map { $0 + "  Open HearthHelp for details." }
-                LabelLayer(labels:[],message:model.connecting ? "Connecting to HSGuru…" : error ?? loading,
-                           warning:error != nil,placement:model.placement)
+                LabelLayer(labels:[],message:status ?? loading,
+                           warning:issue != nil,placement:model.placement)
             }
         } else if model.previewCount > 0 {
             LabelLayer(labels:Verdict.preview(count:model.previewCount),message:"Layout preview · Sample cards",

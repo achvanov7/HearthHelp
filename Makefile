@@ -1,18 +1,23 @@
 SWIFT = swiftc -module-cache-path .build/modules -target $(shell uname -m)-apple-macosx14.0
-CORE = Sources/Filters.swift Sources/Game.swift Sources/Guru.swift Sources/Placement.swift
+CORE = Sources/Filters.swift Sources/Game.swift Sources/Guru.swift Sources/Lookup.swift Sources/Placement.swift
 APP = HearthHelp.app
 .PHONY: build test live replay
-build:
+build: .build/read-table.js
 	mkdir -p .build
 	$(SWIFT) -O Sources/*.swift -o .build/HearthHelp
 	sh Scripts/sign.sh "$(APP)"
+
+# The extension loads both scripts through its manifest. WebKit needs one expression.
+.build/read-table.js: Extension/rows.js Resources/read-table.js Makefile
+	mkdir -p .build
+	{ echo '(() => {'; cat Extension/rows.js; echo 'return ('; cat Resources/read-table.js; echo '); })()'; } > $@
 
 .build/%: Resources/%
 	mkdir -p .build
 	cp $< $@
 
 test: .build/cards.json
-	$(SWIFT) $(CORE) Tests/Checks.swift -o .build/checks
+	$(SWIFT) $(CORE) Tests/Checks.swift Tests/LookupChecks.swift Tests/SessionChecks.swift -o .build/checks
 	.build/checks
 	node Tests/extension.cjs
 
@@ -25,7 +30,7 @@ replay: .build/cards.json
 	.build/replay
 
 .PHONY: web
-web:
+web: .build/read-table.js
 	mkdir -p .build
 	$(SWIFT) -parse-as-library Tests/Web.swift -o .build/web
 	.build/web

@@ -86,31 +86,37 @@ import AppKit
         model.expanded = true
         try save(Panel(model:model),"alignment")
         let hand = Hand(deck:Deck(name:"Harold Warlock",code:""),opponent:"PRIEST",ids:["JAIL_511","CATA_190h","JAIL_513"])
-        model.example = true
-        model.hand = hand
         let values = zip(Verdict.preview(count:3),[1197,442,1040]).map { pair in
             Stat(cardId:nil,dbfId:nil,cardName:pair.0.name,mulliganImpact:pair.0.impact,mulliganCount:pair.1)
         }
         let filters = GuruFilters(rank:model.selection.rank,period:.init("patch_37.2.2","37.2.2"),coin:false,minimum:50,allowPooling:true)
-        model.subject = Subject(identity:Identity(name:hand.deck.name,deckcode:"",archetype:hand.deck.name),deckID:nil,filters:filters)
-        var mixed = Advice(Stats(deckId:nil,games:3000,updated:nil,opponentClass:"PRIEST",rows:Array(values.prefix(2)),filters:filters))
+        let subject = Subject(identity:Identity(name:hand.deck.name,deckcode:"",archetype:hand.deck.name),deckID:nil,filters:filters)
+        var mixed = Advice(Stats(deckId:nil,games:3000,updated:nil,opponentClass:"PRIEST",rows:Array(values.prefix(2)),filters:filters),for:hand)
         mixed.add(Stats(deckId:nil,games:5497,updated:nil,opponentClass:"PRIEST",rows:values,filters:filters.bothPositions))
-        model.stats = mixed
-        precondition(Verdict(id:hand.ids[2],advice:mixed).call == "Replace")
-        let labelsForHand = hand.ids.map { Verdict(id:$0,advice:mixed) }
+        var offer = Offer(hand:hand,selection:model.selection,anyClass:false,example:true)
+        func fixture() -> Model {
+            Model(defaults:defaults,lookup:LookupState(offer:offer,subject:subject,advice:mixed,phase:.complete))
+        }
+        precondition(Verdict(mixed.cards[2]).call == "Replace")
+        let labelsForHand = mixed.cards.map(Verdict.init)
         precondition(labelsForHand.map(\.samples) == [1197,442,1040])
         precondition(labelsForHand.map(\.position) == ["Going First","Going First","Both positions"])
         let coin = GuruFilters(rank:filters.rank,period:filters.period,coin:true,minimum:500)
-        let thin = Advice(Stats(deckId:nil,games:1000,updated:nil,opponentClass:"PRIEST",rows:[values[1]],filters:coin))
-        let low = Verdict(id:hand.ids[1],advice:thin)
+        let thin = Advice(Stats(deckId:nil,games:1000,updated:nil,opponentClass:"PRIEST",rows:[values[1]],filters:coin),for:hand)
+        let low = Verdict(thin.cards[1])
         precondition(low.samples == 442 && low.position == "On Coin" && low.call == "Low data" && low.impact == nil)
-        let absent = Verdict(id:hand.ids[0],advice:thin)
+        let absent = Verdict(thin.cards[0])
         precondition(absent.samples == nil && absent.position == nil && absent.call == "No data")
-        checkHeader(model)
-        try save(Panel(model:model),"details")
-        model.example = false
-        try save(HandHUD(model:model).frame(width:size.width,height:size.height),"three",scale:1)
-        model.hand = nil
+        let example = fixture()
+        checkHeader(example)
+        try save(Panel(model:example),"details")
+        offer.example = false
+        try save(HandHUD(model:fixture()).frame(width:size.width,height:size.height),"three",scale:1)
+        let partial = Advice(mixed.inspected[0],for:hand)
+        let stopped = Model(defaults:defaults,lookup:LookupState(offer:offer,subject:subject,advice:partial,
+                            phase:.failed(GuruError.verify),access:.verificationRequired))
+        try save(Panel(model:stopped),"partial-panel",scale:1)
+        try save(HandHUD(model:stopped).frame(width:960,height:540),"partial-hud",scale:1)
         model.previewCount = 4
         try save(HandHUD(model:model).frame(width:size.width,height:size.height),"four",scale:1)
         let compact = CGSize(width:960,height:540)

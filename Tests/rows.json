@@ -1,0 +1,12 @@
+[
+  {"name":"absent", "minimum":200, "rows":[], "call":"No data"},
+  {"name":"missing impact", "minimum":200, "rows":[{"mulliganCount":900}], "call":"Low data", "samples":900},
+  {"name":"missing count", "minimum":200, "rows":[{"mulliganImpact":3}], "call":"Low data"},
+  {"name":"equal to minimum", "minimum":50, "rows":[{"mulliganImpact":1,"mulliganCount":50}], "call":"Keep", "samples":50},
+  {"name":"below minimum", "minimum":50, "rows":[{"mulliganImpact":2,"mulliganCount":49}], "call":"Low data", "samples":49},
+  {"name":"neutral", "minimum":200, "rows":[{"mulliganImpact":0.8,"mulliganCount":820}], "call":"Flexible", "samples":820},
+  {"name":"negative cutoff", "minimum":200, "rows":[{"mulliganImpact":-1,"mulliganCount":1230}], "call":"Replace", "samples":1230},
+  {"name":"largest first", "minimum":200, "rows":[{"mulliganImpact":2,"mulliganCount":450},{"mulliganImpact":-2,"mulliganCount":240}], "call":"Keep", "samples":450},
+  {"name":"largest last", "minimum":200, "rows":[{"mulliganImpact":-2,"mulliganCount":240},{"mulliganImpact":2,"mulliganCount":450}], "call":"Keep", "samples":450},
+  {"name":"tie keeps first", "minimum":200, "rows":[{"mulliganImpact":-2,"mulliganCount":450},{"mulliganImpact":2,"mulliganCount":450}], "call":"Replace", "samples":450}
+]

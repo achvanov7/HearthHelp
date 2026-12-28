@@ -10,7 +10,9 @@ import WebKit
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(Web(),name:"result")
         let web = WKWebView(frame:NSMakeRect(0,0,1000,680),configuration:config)
-        let extensionJS = try String(contentsOfFile:"Extension/hand.js", encoding:.utf8)
+        let extensionJS = try ["rows.js","hand.js"].map {
+            try String(contentsOfFile:"Extension/" + $0,encoding:.utf8)
+        }.joined(separator:"\n")
         let html = """
         <!doctype html><title>Quest Priest Deck Card Stats (Standard)</title><body>2 hours ago<br>Games: 4567<br>Past Week<br>Standard<br>Top 1k<br>VS Mage<br>Coin?<br>
         <div hidden><a data-phx-link="patch" href="?rank=all&period=past_week">All</a>
@@ -22,7 +24,7 @@ import WebKit
         <tbody><tr><td><a href="/card/1" aria-label="↑x Soothsayer">Soothsayer</a></td>
         <td>+6.6%</td><td>1667</td></tr></tbody></table>
         </div><script>
-        const readPage = () => JSON.parse(\(try String(contentsOfFile:"Resources/read-table.js",encoding:.utf8)));
+        const readPage = () => JSON.parse(\(try String(contentsOfFile:".build/read-table.js",encoding:.utf8)));
         const deferred = readPage().state === "waiting";
         document.addEventListener("DOMContentLoaded", () => {
         const directPage = readPage();

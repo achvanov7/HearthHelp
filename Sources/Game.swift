@@ -87,8 +87,12 @@ struct GameLog {
     private var offered = false
     private var player = ""
 
+    static func startsGame(_ line: String) -> Bool {
+        line.contains("GameState.DebugPrintPower() - CREATE_GAME")
+    }
+
     mutating func read(_ line: String, deck: Deck?) -> Event? {
-        if line.contains("GameState.DebugPrintPower() - CREATE_GAME") {
+        if Self.startsGame(line) {
             self = GameLog()
             active = true
             return .clear
@@ -142,11 +146,12 @@ struct Tail {
     private var offset: UInt64 = 0
     private var partial = Data()
     private var inode: UInt64?
-    mutating func read(_ url: URL, skipExisting: Bool = false, _ process: (String) -> Void) {
+    mutating func read(_ url: URL, skipExisting: Bool = false, onReset: () -> Void = {}, _ process: (String) -> Void) {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attrs[.size] as? UInt64 else { return }
         let current = attrs[.systemFileNumber] as? UInt64
         if current != inode || size < offset {
+            onReset()
             partial.removeAll()
             offset = 0
             inode = current
@@ -170,35 +175,81 @@ struct Tail {
     }
 }
 
+/// The two files can be flushed in different batches. A later queue entry
+/// must never change which deck belonged to an earlier CREATE_GAME.
+final class LogSession {
+    let directory: URL
+    private let startHour: Int
+    private var decks = DeckLog(), game = GameLog()
+    private var deckTail = Tail(), powerTail = Tail()
+    private var selections: [(time:String, deck:Deck?)] = []
+    private var gameStart: String?
+    private var currentDeck: Deck?
+
+    init(_ directory: URL) {
+        self.directory = directory
+        startHour = Int(directory.lastPathComponent.split(separator:"_").suffix(3).first ?? "0") ?? 0
+    }
+
+    private func time(_ line: String) -> String {
+        // The logs contain local time but no date. Hours after midnight
+        // sort after the evening in which the session began.
+        let stamp = line.dropFirst(2).prefix(16)
+        return ((Int(stamp.prefix(2)) ?? 0) < startHour ? "1" : "0") + stamp
+    }
+
+    @discardableResult
+    func poll(skipExisting: Bool = false, _ receive: (String, Event?) -> Void) -> Bool {
+        let deckFile = directory.appendingPathComponent("Decks.log")
+        let powerFile = directory.appendingPathComponent("Power.log")
+        deckTail.read(deckFile,onReset:{
+            decks = DeckLog()
+            selections.removeAll()
+        }) { line in
+            let previous = decks.selected
+            decks.read(line)
+            guard decks.selected != previous else { return }
+            let stamp = time(line)
+            selections.append((stamp,decks.selected))
+            if let gameStart, stamp <= gameStart { currentDeck = decks.selected }
+        }
+        powerTail.read(powerFile,skipExisting:skipExisting,onReset:{
+            game = GameLog()
+            gameStart = nil
+            currentDeck = nil
+        }) { line in
+            if GameLog.startsGame(line) {
+                let stamp = time(line)
+                gameStart = stamp
+                currentDeck = selections.last { $0.time <= stamp }?.deck
+            }
+            receive(line,game.read(line,deck:currentDeck))
+        }
+        return FileManager.default.isReadableFile(atPath:powerFile.path)
+            && FileManager.default.isReadableFile(atPath:deckFile.path)
+    }
+}
+
 final class Monitor {
     static let logs = URL(fileURLWithPath: "/Applications/Hearthstone/Logs")
     static func sessions(_ root: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.lastPathComponent.hasPrefix("Hearthstone_") }.sorted { $0.path < $1.path }
     }
-    private var session: URL?
-    private var decks = DeckLog(), game = GameLog()
-    private var deckTail = Tail(), powerTail = Tail()
-    private var first = true
+    private let root: URL
+    init(root: URL = Monitor.logs) { self.root = root }
+    private var session: LogSession?
 
     func poll(_ receive: (Event) -> Void) -> Bool {
-        guard let dir = Self.sessions(Self.logs).last else { return false }
-        let skip = first
-        first = false
-        if dir != session {
-            session = dir
-            decks = DeckLog()
-            game = GameLog()
-            deckTail = Tail()
-            powerTail = Tail()
+        guard let dir = Self.sessions(root).last else { return false }
+        let skip = session == nil
+        if dir != session?.directory {
+            session = LogSession(dir)
             receive(.clear)
         }
-        deckTail.read(dir.appendingPathComponent("Decks.log")) { decks.read($0) }
-        let power = dir.appendingPathComponent("Power.log")
-        powerTail.read(power, skipExisting: skip) { line in
-            if let e = game.read(line, deck: decks.selected) { receive(e) }
+        guard let session else { return false }
+        return session.poll(skipExisting:skip) { _, event in
+            if let event { receive(event) }
         }
-        return FileManager.default.isReadableFile(atPath: power.path)
-            && FileManager.default.isReadableFile(atPath: dir.appendingPathComponent("Decks.log").path)
     }
 }

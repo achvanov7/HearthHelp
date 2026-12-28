@@ -49,6 +49,24 @@ import CoreGraphics
                 else { fatalError("Expected to hide the overlay") }
             }
         }
+        struct RowCase: Decodable {
+            let name: String
+            let minimum: Int
+            let rows: [Stat]
+            let call: String
+            let samples: Int?
+        }
+        let fixtures = try Data(contentsOf:URL(fileURLWithPath:"Tests/rows.json"))
+        for test in try JSONDecoder().decode([RowCase].self,from:fixtures) {
+            var filters = GuruFilters.standard
+            filters.minimum = test.minimum
+            let rows = test.rows.map {
+                Stat(cardId:"JAIL_912",dbfId:nil,cardName:nil,mulliganImpact:$0.mulliganImpact,mulliganCount:$0.mulliganCount)
+            }
+            let table = Stats(deckId:nil,games:5000,updated:nil,opponentClass:"MAGE",rows:rows,filters:filters)
+            let card = Advice(table,for:.example).cards[0]
+            precondition(card.call == test.call && card.evidence?.row.mulliganCount == test.samples,test.name)
+        }
         func stat(_ impact: Double?,_ n: Int) -> Stat {
             Stat(cardId:"CS2_004",dbfId:nil,cardName:"Power Word: Shield",mulliganImpact:impact,mulliganCount:n)
         }
@@ -74,14 +92,24 @@ import CoreGraphics
         precondition((try? wrong.validated(subject:subject,opponent:"MAGE",exact:true)) == nil)
         let second = Stat(cardId:"BE_220",dbfId:nil,cardName:"Entropic Rift",mulliganImpact:-3,mulliganCount:999)
         let group = Stats(deckId:nil,games:7500,updated:nil,opponentClass:"MAGE",rows:[stat(-3,800),second])
-        var mix = Advice(exact)
+        let sparseHand = Hand(deck:.example,opponent:"MAGE",ids:["BE_220","BE_220","absent"])
+        let sparse = try await Advice.lookup(sparseHand,subject:subject,anyClass:false) { _,_,isDeck in
+            isDeck ? exact : group
+        }
+        precondition(sparse.used.map(\.scope) == ["Archetype"])
+        precondition(sparse.inspected.count == 2 && sparse.cards.map(\.id) == sparseHand.ids)
+        precondition(sparse.cards.map(\.call) == ["Replace","Replace","No data"])
+        precondition(sparse.cards[2].evidence == nil && sparse.rated == 2)
+        let absent = Advice(exact,for:sparseHand)
+        precondition(absent.used.isEmpty && absent.inspected.count == 1)
+        var mix = Advice(exact,for:.example)
         mix.add(group)
-        precondition(mix.source("CORE_CS2_004").row("CORE_CS2_004")?.call(minimum:200) == "Keep")
-        precondition(mix.source("BE_220").row("BE_220")?.call(minimum:200) == "Replace")
+        precondition(mix.cards[2].call == "Keep")
+        precondition(mix.cards[1].call == "Replace")
         let other = Stats(deckId:nil,games:8500,updated:nil,opponentClass:"any",rows:[second])
         mix.add(other)
-        precondition(mix.tables.count == 2)
-        precondition(Advice(group).source("BE_220").deckId == nil)
+        precondition(mix.inspected.count == 2)
+        precondition(mix.cards[1].evidence?.source.scope == "Archetype")
         let top = GuruOption("top_legend","Top 1k")
         let patch = GuruOption("patch_37.10","37.10")
         let menu = GuruMenu(ranks:[.all,top], periods:[.init("balance","Balance"),.init("patch_37.2","37.2"),patch,.week])
@@ -107,9 +135,9 @@ import CoreGraphics
                      rows:[stat(2,201)],decks:nil)
         }
         let filtered = try filteredPage("Top 1k","37.10","Going First").validated(subject:narrow,opponent:"MAGE",exact:true)
-        var different = Advice(filtered)
+        var different = Advice(filtered,for:first)
         different.add(group)
-        precondition(filtered.filters == filters && different.tables.count == 1)
+        precondition(filtered.filters == filters && different.inspected.count == 1)
         for bad in [filteredPage("All","37.10","Going First"),filteredPage("Top 1k","Past Week","Going First"),
                     filteredPage("Top 1k","37.10","On Coin")] {
             precondition((try? bad.validated(subject:narrow,opponent:"MAGE",exact:true)) == nil)
@@ -132,17 +160,17 @@ import CoreGraphics
 
         var requests = [String]()
         var progress = [Int]()
-        let auto = try await Advice.lookup(first,subject:narrow,anyClass:true,progress:{ progress.append($0.rated(first)) }) { q, opponent, isDeck in
+        let auto = try await Advice.lookup(first,subject:narrow,anyClass:true,progress:{ progress.append($0.rated) }) { q, opponent, isDeck in
             precondition(opponent == "MAGE" && q.filters.rank == top && q.filters.period == patch)
             requests.append(q.filters.position + (isDeck ? " deck" : " group"))
             let values = q.filters.coin != nil ? [stat(2,50)] : [stat(-3,90),second]
             return Stats(deckId:isDeck ? q.deckID : nil,games:900,updated:nil,opponentClass:opponent,rows:values,filters:q.filters)
         }
         precondition(requests == ["Going First deck","Going First group","Both positions deck"])
-        precondition(progress.first == 1 && auto.rated(first) == 3)
-        precondition(auto.call("CORE_CS2_004") == "Keep" && auto.source("CORE_CS2_004").filters.coin == false)
-        precondition(auto.call("BE_220") == "Replace" && auto.source("BE_220").filters.coin == nil)
-        precondition(auto.used(first).count == 2)
+        precondition(progress.first == 1 && auto.rated == 3)
+        precondition(auto.cards[0].call == "Keep" && auto.cards[0].evidence?.source.filters.coin == false)
+        precondition(auto.cards[1].call == "Replace" && auto.cards[1].evidence?.source.filters.coin == nil)
+        precondition(auto.used.count == 2)
         for mode in FilterSelection.Position.allCases {
             var preference = chosen
             preference.position = mode
@@ -154,19 +182,40 @@ import CoreGraphics
                 positions.append(q.filters.coin)
                 return Stats(deckId:nil,games:200,updated:nil,opponentClass:opponent,rows:[stat(4,49)],filters:q.filters)
             }
-            precondition(result.rated(withCoin) == 0 && result.call("CORE_CS2_004") == "Low data")
+            precondition(result.rated == 0 && result.cards[0].call == "Low data")
             precondition(positions == (mode == .automatic ? [true,nil] : mode == .matched ? [true] : [nil]))
         }
         let all = try await Advice.lookup(first,subject:narrow,anyClass:true) { q, opponent, isDeck in
             let rows = opponent == "any" && q.filters.coin == nil ? [stat(1,80),second] : []
             return Stats(deckId:isDeck ? q.deckID : nil,games:300,updated:nil,opponentClass:opponent,rows:rows,filters:q.filters)
         }
-        precondition(all.source("BE_220").opponentClass == "any" && all.rated(first) == 3)
-        let partial = try await Advice.lookup(first,subject:narrow,anyClass:false) { q, opponent, isDeck in
-            if q.filters.coin == nil { throw GuruError.timeout }
-            return Stats(deckId:isDeck ? q.deckID : nil,games:900,updated:nil,opponentClass:opponent,rows:[stat(2,55)],filters:q.filters)
+        precondition(all.allOpponents && all.rated == 3)
+        for problem in [GuruError.verify, .restricted, .timeout] {
+            var partial: Advice?
+            do {
+                _ = try await Advice.lookup(first,subject:narrow,anyClass:false,progress:{ partial = $0 }) { q, opponent, isDeck in
+                    guard isDeck && q.filters.coin != nil else { throw problem }
+                    return Stats(deckId:q.deckID,games:900,updated:nil,opponentClass:opponent,rows:[stat(2,55)],filters:q.filters)
+                }
+                throw CheckFailure.lostInterruption
+            } catch let reason as GuruError {
+                precondition(reason.localizedDescription == problem.localizedDescription)
+                precondition(partial?.rated == 1)
+            }
         }
-        precondition(partial.rated(first) == 1)
+        var thinProgress: Advice?
+        do {
+            _ = try await Advice.lookup(first,subject:narrow,anyClass:false,progress:{ thinProgress = $0 }) { q, opponent, isDeck in
+                guard isDeck else { throw GuruError.verify }
+                return Stats(deckId:q.deckID,games:100,updated:nil,opponentClass:opponent,rows:[stat(2,49)],filters:q.filters)
+            }
+            throw CheckFailure.lostInterruption
+        } catch GuruError.verify {
+            precondition(thinProgress?.cards[0].call == "Low data")
+            precondition(thinProgress?.cards[0].evidence?.row.mulliganCount == 49)
+        }
+        await checkLookup()
+        try checkSessions()
         print("Per-rank minimums, automatic fallback, mixed sources and strict positions passed")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data("first\npart".utf8).write(to:root)
@@ -208,3 +257,5 @@ import CoreGraphics
         print("Game, source selection, ratings, log rotation and placement checks passed")
     }
 }
+
+enum CheckFailure: Error { case lostInterruption }

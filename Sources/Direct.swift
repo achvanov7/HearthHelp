@@ -3,7 +3,7 @@ import WebKit
 
 /// A single first-party WebKit session. Only the connection window is shown.
 /// The game never receives input and no site cookies leave WebKit.
-@MainActor final class Direct: NSObject, WKNavigationDelegate {
+@MainActor final class Direct: NSObject, WKNavigationDelegate, LookupReader {
     private let window = NSWindow(contentRect:NSMakeRect(0,0,940,600),
                                   styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
     private let web = WKWebView(frame:NSMakeRect(0,0,940,600))
@@ -13,11 +13,11 @@ import WebKit
     private var requestID = UUID()
     private let script: String
     private var failed = false
-    private(set) var needsVerification = false
+    private let guru = Guru()
 
     override init() {
         script = (try? String(contentsOf:Bundle.main.url(forResource:"read-table",withExtension:"js")
-            ?? URL(fileURLWithPath:"Resources/read-table.js"),encoding:.utf8)) ?? ""
+            ?? URL(fileURLWithPath:".build/read-table.js"),encoding:.utf8)) ?? ""
         super.init()
         window.title = "HearthHelp · www.hsguru.com"
         window.isReleasedWhenClosed = false
@@ -47,10 +47,14 @@ import WebKit
         window.orderOut(nil)
     }
 
-    func connect(example: Subject? = nil, opponent: String = "MAGE") async throws {
+    func identify(_ deck: Deck) async throws -> Identity { try await guru.identify(deck) }
+
+    func connect() async throws { try await connect(example:nil, opponent:"MAGE") }
+
+    func connect(example: Subject?, opponent: String) async throws {
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        defer { window.orderOut(nil) }
+        defer { if !Task.isCancelled { window.orderOut(nil) } }
         _ = try await checkAccess(example:example,opponent:opponent,interactive:true)
     }
 
@@ -100,7 +104,6 @@ import WebKit
             if web.title?.lowercased().contains("just a moment") == true {
                 sawChallenge = true
                 if !interactive && -start.timeIntervalSinceNow > 2.5 {
-                    needsVerification = true
                     throw GuruError.verify
                 }
                 continue
@@ -113,7 +116,6 @@ import WebKit
             if page.state == "verify" {
                 sawChallenge = true
                 if !interactive && -start.timeIntervalSinceNow > 2.5 {
-                    needsVerification = true
                     throw GuruError.verify
                 }
                 continue
@@ -125,7 +127,6 @@ import WebKit
             if page.state == "restricted" { throw GuruError.restricted }
             if page.state == "invalid" { throw GuruError.invalid }
             if page.state == state {
-                needsVerification = false
                 if let menu = page.menu {
                     recentMenu = (Date(),menu)
                     onMenu?(menu)
@@ -133,7 +134,6 @@ import WebKit
                 return page
             }
         }
-        needsVerification = sawChallenge
         throw sawChallenge ? GuruError.verify : GuruError.timeout
     }
 
@@ -159,12 +159,5 @@ import WebKit
     func table(_ subject: Subject, opponent: String, exact: Bool) async throws -> Stats {
         let page = try await read(subject.table(opponent:opponent,exact:exact),state:"table")
         return try page.validated(subject:subject,opponent:opponent,exact:exact)
-    }
-
-    func advice(_ hand: Hand, subject: Subject, anyClass: Bool,
-                progress: (Advice) -> Void = { _ in }) async throws -> Advice {
-        try await Advice.lookup(hand,subject:subject,anyClass:anyClass,progress:progress) { query, opponent, exact in
-            try await self.table(query,opponent:opponent,exact:exact)
-        }
     }
 }

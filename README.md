@@ -23,7 +23,9 @@ Open the menu bar panel before a match and choose **Rank** and **Period**. Heart
 | My position | Only use Going First for a three-card hand or On Coin for a four-card hand. |
 | Both | Use HSGuru’s combined table immediately. |
 
-Auto checks the exact deck and then the archetype against the opposing class for your position. It repeats that order for both positions only if needed. Each card keeps its first qualifying result. Counts from overlapping tables are never added. Available recommendations appear while the remaining cards are checked. If multiple tables contribute, the side panel shows the source and position for each card. **HSGuru sources** opens the corresponding tables and lists their matchup game counts.
+Auto checks the exact deck and then the archetype against the opposing class for your position. It repeats that order for both positions only if needed. Each card keeps its first qualifying result. Counts from overlapping tables are never added. Available recommendations appear while the remaining cards are checked. If multiple tables contribute, the side panel shows the source and position for each card. **HSGuru sources** opens the corresponding tables and lists their matchup game counts. A card absent from every table has no source. If no offered card appears, **Checked tables** lists the tables HearthHelp inspected.
+
+If a later table fails to load, the overlay keeps available recommendations and shows the problem. Open **Show HearthHelp** from the menu bar. Choose **Connect** for browser verification or **Retry** for a failed request. These actions reuse the current hand’s settings. Confirming the mulligan cancels outstanding requests.
 
 **Connect** refreshes the two menus from HSGuru’s Standard Card Stats page. They also refresh when a stats table loads. The available numbered patches and named balance changes can vary. A specific patch stays selected until you change it. **Latest patch** follows the highest numbered patch HSGuru offers. It uses the latest menu from this session for up to 15 minutes and checks again if needed. A more recent named balance change must be selected separately.
 
@@ -39,7 +41,7 @@ In small windows, the sample count may appear as **n=76** or just **76** next to
 
 In **Adjust card labels**, select three or four cards and click **Preview**. Bring Hearthstone forward to see sample labels for 15 seconds. Adjust height, spacing and size if necessary. Height increases move the labels up. The settings apply to both layouts and persist until changed or reset. A real game clears the preview. If an exclusive full-screen mode hides the overlay, use windowed mode. If the label and card disagree, check the card name before choosing.
 
-HearthHelp watches new entries in the most recent session under `/Applications/Hearthstone/Logs`. It requires file logging in the Decks and Power sections of `~/Library/Preferences/Blizzard/Hearthstone/log.config` and verbose Power logging. These were enabled on the development Mac. The app leaves that configuration alone. Start it before a match, since it skips old Power.log entries on launch.
+HearthHelp watches new entries in the most recent session under `/Applications/Hearthstone/Logs`. It requires file logging in the Decks and Power sections of `~/Library/Preferences/Blizzard/Hearthstone/log.config` and verbose Power logging. These were enabled on the development Mac. The app leaves that configuration alone. Start it before a match, since it skips old Power.log entries on launch. Both live monitoring and replay use the deck selected at the recorded game start, even if multiple games arrive in one batch.
 
 ## Read the panel
 
@@ -52,6 +54,8 @@ The number in pp is [HSGuru's mulligan impact](https://www.hsguru.com/stats/expl
 | Flexible | Impact between those cutoffs |
 | Low data | Fewer observations than the selected minimum or no usable impact |
 | No data | Card absent from the matched table |
+
+Within one table, both the app and the extension take the matching row with the most mulligan observations. Ties keep the first row.
 
 These are heuristics. Mulligan impact includes cards obtained after replacing cards. It does not measure the effect of keeping a specific combination. Consider synergies, duplicate copies, quests, and whether you have The Coin.
 
@@ -86,7 +90,7 @@ Use macOS 14 or newer with Swift and the macOS SDK. The supplied app was built a
 | --- | --- |
 | `make icons` | Regenerate the panel, menu bar and Finder icons from the vector drawing in Scripts/Icons.swift |
 | `make build` | Build and locally sign HearthHelp.app |
-| `make test` | Run Swift logic tests and Node extension tests offline |
+| `make test` | Check lookup recovery, log batches and shared Swift and Node rating examples offline |
 | `make replay` | Replay local logs offline and compare Standard ranked mulligans with hand positions |
 | `make overlay` | Check the transparent panel, render both layouts offscreen and inspect game bounds when visible |
 | `make web` | Render an offline table fixture and replace the table row in WebKit |

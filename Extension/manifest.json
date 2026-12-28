@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "HearthHelp for HSGuru",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Highlights your opening hand on Standard matchup pages opened from the HearthHelp Mac app.",
   "content_scripts": [{
     "matches": ["https://www.hsguru.com/card-stats*"],
-    "js": ["hand.js"],
+    "js": ["rows.js", "hand.js"],
     "run_at": "document_idle"
   }]
 }

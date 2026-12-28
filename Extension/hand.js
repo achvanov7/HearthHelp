@@ -17,29 +17,24 @@ function readHand(url) {
   } catch { return null; }
 }
 
-function rating(value, sample, minimum = 200) {
-  const pct = value.trim().replace(/−/g, "-").replace(/%$/, "").trim();
-  const n = sample.replace(/[,\s]/g, "");
-  if (!/^[+-]?\d+(\.\d+)?$/.test(pct) || !/^\d+$/.test(n)) return "No data";
-  if (+n < minimum) return "Low data";
-  if (+pct >= 1) return "Keep";
-  if (+pct <= -1) return "Replace";
+const parseRows = typeof module !== "undefined" ? require("./rows.js") : readMulliganRows;
+
+function rating({mulliganImpact, mulliganCount}, minimum) {
+  if (mulliganImpact == null || mulliganCount == null || mulliganCount < minimum) return "Low data";
+  if (mulliganImpact >= 1) return "Keep";
+  if (mulliganImpact <= -1) return "Replace";
   return "Flexible";
 }
 
 function matchRows(table, hand) {
-  const headers = Array.from(table.querySelectorAll("thead th"));
-  const column = key => headers.findIndex(h => h.querySelector('[phx-value-sort_by="' + key + '"]'));
-  const impact = column("mull_impact"), count = column("mull_count");
-  if (impact < 0 || count < 0) return null;
+  const parsed = parseRows(table);
+  if (!parsed) return null;
   const rows = new Map();
-  for (const tr of table.querySelectorAll("tbody tr")) {
-    const name = tr.querySelector('a[href*="/card/"][aria-label]')?.getAttribute("aria-label")
-      .replace(/^\s*\S*x\s+/i, "").trim();
-    if (!name || !hand.cards.includes(name)) continue;
-    const value = tr.cells[impact]?.textContent.trim() || "";
-    const n = tr.cells[count]?.textContent.trim() || "";
-    rows.set(name, {tr, value, n, call:rating(value,n,hand.minimum)});
+  for (const {tr, value, stat} of parsed) {
+    if (!hand.cards.includes(stat.cardName)) continue;
+    const previous = rows.get(stat.cardName);
+    if (previous && (previous.mulliganCount ?? 0) >= (stat.mulliganCount ?? 0)) continue;
+    rows.set(stat.cardName, {tr, value, ...stat, call:rating(stat,hand.minimum)});
   }
   return rows;
 }
@@ -89,8 +84,9 @@ function install() {
       const badge = text("b", row?.call || "No data");
       badge.dataset.call = badge.textContent;
       card.prepend(badge);
-      if (row && row.call !== "No data") {
-        card.append(text("small", row.value + " impact · n = " + row.n));
+      if (row) {
+        const impact = row.mulliganImpact == null ? "" : row.value + " impact · ";
+        card.append(text("small", impact + "n = " + (row.mulliganCount?.toLocaleString() ?? "—")));
         if (!marked.some(([tr]) => tr === row.tr)) {
           marked.push([row.tr, row.tr.style.outline]);
           row.tr.style.outline = "2px solid #7ce7c5";
@@ -116,5 +112,5 @@ function install() {
   render();
 }
 
-if (typeof module !== "undefined") module.exports = {readHand, rating, matchRows};
+if (typeof module !== "undefined") module.exports = {readHand, matchRows};
 else if (location.hash.startsWith("#hh=")) install();

@@ -4,24 +4,11 @@ import Foundation
     static func main() throws {
         var n = 0, games = 0, total = 0, ordered = 0
         for dir in Monitor.sessions(Monitor.logs) {
-            var decks = DeckLog(), game = GameLog(), deckTail = Tail(), powerTail = Tail()
-            var queued: [(String, Deck?)] = []
-            // Sort relative to the start of the session, even if it spans midnight.
-            let startHour = Int(dir.lastPathComponent.split(separator:"_").suffix(3).first ?? "0") ?? 0
-            func time(_ line: String) -> String {
-                let stamp = line.dropFirst(2).prefix(16)
-                return ((Int(stamp.prefix(2)) ?? 0) < startHour ? "1" : "0") + stamp
-            }
-            deckTail.read(dir.appendingPathComponent("Decks.log")) { line in
-                decks.read(line)
-                queued.append((time(line), decks.selected))
-            }
-            var deck: Deck?, ranked = false, standard = false, showing = false, choices = false
+            var ranked = false, standard = false, showing = false, choices = false
             var ids = [String:String](), slots = [String:Int]()
-            powerTail.read(dir.appendingPathComponent("Power.log")) { line in
+            LogSession(dir).poll { line, event in
                 if line.contains("GameState.DebugPrintPower() - CREATE_GAME") {
                     total += 1
-                    deck = queued.last { $0.0 <= time(line) }?.1
                     ranked = false
                     standard = false
                     choices = false
@@ -45,7 +32,7 @@ import Foundation
                         if parts.count == 2 { slots[parts[0]] = Int(parts[1].trimmingCharacters(in:.whitespaces)) }
                     }
                 }
-                if let e = game.read(line, deck: deck) {
+                if let e = event {
                     switch e {
                     case .clear: showing = false
                     case .offer(let h):
