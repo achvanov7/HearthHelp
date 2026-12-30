@@ -90,6 +90,8 @@ Use macOS 14 or newer with Swift and the macOS SDK. The supplied app was built a
 | --- | --- |
 | `make icons` | Regenerate the panel, menu bar and Finder icons from the vector drawing in Scripts/Icons.swift |
 | `make build` | Build and locally sign HearthHelp.app |
+| `make release-zip` | Build and verify the Mac ZIP in `.build/release/` |
+| `make release` | Build, verify and publish the Mac ZIP to GitHub using `gh` |
 | `make test` | Check lookup recovery, log batches and shared Swift and Node rating examples offline |
 | `make replay` | Replay local logs offline and compare Standard ranked mulligans with hand positions |
 | `make overlay` | Check the transparent panel, render both layouts offscreen and inspect game bounds when visible |
@@ -97,3 +99,5 @@ Use macOS 14 or newer with Swift and the macOS SDK. The supplied app was built a
 | `make live` | Compare all ranks and Top 1k on public Harold Warlock lists against Priest, including the latest patch |
 
 The live test depends on upstream coverage. The replay check expects local sessions with recorded ranked Standard mulligans. No test queues a game or performs an in-game action.
+
+To publish a release, commit the version in `Resources/Info.plist`, push the matching tag (for example, `v1.4.5`), and run `make release` from a clean checkout of that commit with `gh` signed in. GitHub generates the release notes by default. To supply notes, run `make release RELEASE_NOTES=/path/to/notes.md` with a file outside the checkout or under `.build/`.

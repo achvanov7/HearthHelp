@@ -6,7 +6,7 @@ Install each update at `~/Applications/HearthHelp.app`. Quit the running copy be
 
 ## GitHub releases
 
-Publish HearthHelp releases from the terminal with the authenticated GitHub CLI (`gh`). Push the version tag first, then run `gh release create <tag> <Mac ZIP> --repo achvanov7/HearthHelp --verify-tag --notes-file <release notes>`. Verify the published release and its ZIP attachment with `gh release view <tag> --repo achvanov7/HearthHelp`.
+Publish HearthHelp releases with `make release` and an authenticated GitHub CLI (`gh`). Push the version tag for the release commit first. The target builds and verifies the Mac ZIP, publishes the release with `gh`, and checks the uploaded ZIP checksum. Use `make release-zip` to build and verify the ZIP locally.
 
 ## Agent skills
 

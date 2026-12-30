@@ -1,11 +1,17 @@
 SWIFT = swiftc -module-cache-path .build/modules -target $(shell uname -m)-apple-macosx14.0
 CORE = Sources/Filters.swift Sources/Game.swift Sources/Guru.swift Sources/Lookup.swift Sources/Placement.swift
 APP = HearthHelp.app
-.PHONY: build test live replay
+.PHONY: build test live replay release release-zip
 build: .build/read-table.js
 	mkdir -p .build
 	$(SWIFT) -O Sources/*.swift -o .build/HearthHelp
 	sh Scripts/sign.sh "$(APP)"
+
+release:
+	+sh Scripts/release.sh publish "$(MAKE)" "$(RELEASE_NOTES)"
+
+release-zip:
+	+sh Scripts/release.sh package "$(MAKE)"
 
 # The extension loads both scripts through its manifest. WebKit needs one expression.
 .build/read-table.js: Extension/rows.js Resources/read-table.js Makefile
