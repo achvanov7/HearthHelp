@@ -122,6 +122,13 @@ import CoreGraphics
         let coinFilters = try chosen.resolve(menu:menu,hand:withCoin)
         precondition(coinFilters.coin == true)
         let narrow = Subject(identity:subject.identity,deckID:12,filters:filters)
+        let cthun = "C'Thun Demon Hunter"
+        let demonHunter = Subject(identity:Identity(name:cthun,deckcode:"",archetype:cthun),deckID:nil,filters:filters)
+        for url in [filters.listing(cthun), demonHunter.table(opponent:"PALADIN",exact:false)] {
+            precondition(url.absoluteString.contains("C%27Thun%20Demon%20Hunter"), "URL must match WebKit's location.href")
+            let items = URLComponents(url:url,resolvingAgainstBaseURL:false)!.queryItems!
+            precondition(items.contains { $0.value == cthun })
+        }
         for url in [narrow.table(opponent:"MAGE",exact:true),narrow.table(opponent:"any",exact:false),
                     narrow.link(for:first),narrow.link(for:first,exact:false),filters.listing("Quest Priest")] {
             let q = URLComponents(url:url,resolvingAgainstBaseURL:false)!.queryItems!

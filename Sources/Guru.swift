@@ -203,7 +203,11 @@ actor Guru {
     static func url(_ root: String, _ args: [String:String]) -> URL {
         var components = URLComponents(string: root)!
         components.queryItems = args.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
-        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        // WebKit serializes apostrophes in HTTPS queries as %27 (e.g. C'Thun).
+        // Match location.href so the reader can still reject stale pages by URL.
+        components.percentEncodedQuery = components.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B")
+            .replacingOccurrences(of: "'", with: "%27")
         return components.url!
     }
     func identify(_ deck: Deck) async throws -> Identity {
