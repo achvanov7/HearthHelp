@@ -1,5 +1,9 @@
 # HearthHelp
 
+## Local macOS installs
+
+Install each update at `~/Applications/HearthHelp.app`. Quit the running copy before replacing it. Once the new version is running from that path, move older or duplicate HearthHelp app bundles from prior installs and builds to the Trash. Keep release ZIPs and user settings.
+
 ## Agent skills
 
 ### Issue tracker
