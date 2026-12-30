@@ -35,9 +35,9 @@ Check the side panel to see the actual rank, period and starting position used. 
 
 Above-card labels are a transparent, click-through macOS overlay. They follow the game window while it is in the foreground. They disappear when you switch apps. HearthHelp uses window bounds, display scale and the configured resolution to estimate card centers. It takes no screenshots and never injects code or sends input to Hearthstone. If it cannot determine the active game’s bounds, it falls back to the side panel.
 
-The bottom line of each card label shows the starting position used for that card and its mulligan sample count. **Going First** and **On Coin** use position-specific data. **Both** uses HSGuru’s combined table. These can differ across cards in the same hand. Low-data cards show the available sample count, and a dash means the value is unavailable.
+The bottom line of each card label shows where its stats came from. A blue **Deck** badge means your exact list. A purple **Archetype** badge means related lists pooled together. **First**, **Coin** and **Both** show the starting position used for that card. The number is its mulligan sample count. Different cards in the same hand can use different sources and positions. **Low data** keeps the badge for the matching row. **No data** has no badge.
 
-In small windows, the sample count may appear as **n=76** or just **76** next to the position. Labels drop the icon and may move the impact below the action to keep text at least 11 pt. Long names can be shortened to fit. Open the side panel to check the full name and sample count.
+In small windows, **Deck** and **Archetype** can shorten to **D** and **A**, and **n=76** can shorten to **76**. Labels drop the icon and may move the impact below the action to keep text at least 11 pt. Long names can be shortened to fit. Open the side panel to check the full name and sample count.
 
 In **Adjust card labels**, select three or four cards and click **Preview**. Bring Hearthstone forward to see sample labels for 15 seconds. Adjust height, spacing and size if necessary. Height increases move the labels up. The settings apply to both layouts and persist until changed or reset. A real game clears the preview. If an exclusive full-screen mode hides the overlay, use windowed mode. If the label and card disagree, check the card name before choosing.
 

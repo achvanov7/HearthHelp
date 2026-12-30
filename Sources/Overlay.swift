@@ -13,11 +13,17 @@ enum Ink {
 }
 
 struct Verdict {
+    enum Source: String {
+        case deck = "Deck"
+        case archetype = "Archetype"
+    }
+
     let name: String
     let call: String
     let impact: Double?
     let samples: Int?
     let position: String?
+    let source: Source?
     var tint: Color {
         switch call {
         case "Keep": return Ink.keep
@@ -40,28 +46,30 @@ struct Verdict {
             .frame(width:16,height:16)
             .accessibilityHidden(true)
     }
-    init(name: String, call: String, impact: Double?, samples: Int?, position: String?) {
+    init(name: String, call: String, impact: Double?, samples: Int?, position: String?, source: Source?) {
         self.name = name
         self.call = call
         self.impact = impact
         self.samples = samples
         self.position = position
+        self.source = source
     }
     init(_ card: CardAdvice) {
         let evidence = card.evidence
         self.init(name:Card(card.id).name,call:card.call,
                   impact:evidence?.usable == true ? evidence?.row.mulliganImpact : nil,
-                  samples:evidence?.row.mulliganCount,position:evidence?.source.filters.position)
+                  samples:evidence?.row.mulliganCount,position:evidence?.source.filters.position,
+                  source:evidence.map { $0.source.deckId == nil ? .archetype : .deck })
     }
     var score: String { impact.map { String(format:"%+.1f pp",$0) } ?? "" }
 
     static func preview(count:Int) -> [Verdict] {
         let position = count == 4 ? "On Coin" : "Going First"
         let cards = [
-            Verdict(name:"Spire of Solitude",call:"Keep",impact:2.0,samples:1197,position:position),
-            Verdict(name:"Deathwing, Worldbreaker",call:"Keep",impact:2.5,samples:442,position:"Both positions"),
-            Verdict(name:"Caged Cranium",call:"Replace",impact:-2.5,samples:1040,position:position),
-            Verdict(name:"Power Word: Shield",call:"Flexible",impact:0.8,samples:286,position:"Both positions")
+            Verdict(name:"Spire of Solitude",call:"Keep",impact:2.0,samples:1197,position:position,source:.deck),
+            Verdict(name:"Deathwing, Worldbreaker",call:"Keep",impact:2.5,samples:442,position:"Both positions",source:.archetype),
+            Verdict(name:"Caged Cranium",call:"Replace",impact:-2.5,samples:1040,position:position,source:.archetype),
+            Verdict(name:"Power Word: Shield",call:"Flexible",impact:0.8,samples:286,position:"Both positions",source:.deck)
         ]
         return Array(cards.prefix(count))
     }
@@ -93,26 +101,51 @@ struct CardLabel: View {
             }
         }
     }
+    private func badge(_ source: Verdict.Source, short: Bool) -> some View {
+        let color = source == .deck ? Color(red:0.56,green:0.81,blue:1) : Color(red:0.81,green:0.73,blue:1)
+        return Text(short ? String(source.rawValue.prefix(1)) : source.rawValue)
+            .fontWeight(.semibold)
+            .foregroundStyle(color)
+            .padding(.horizontal,short ? 3 : 4).padding(.vertical,1)
+            .background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:4))
+            .accessibilityLabel(source == .deck ? "Exact deck" : "Archetype")
+    }
+
     private var evidence: some View {
         let count = value.samples?.formatted() ?? "—"
-        let longCount = value.samples == nil ? "—" : count + (value.samples == 1 ? " sample" : " samples")
-        let position = value.position == "Both positions" ? "Both" : value.position ?? "—"
-        let tiny = position == "Going First" ? "First" : position
-        return ViewThatFits(in:.horizontal) {
-            HStack(spacing:8) {
+        let position = switch value.position {
+        case "Going First": "First"
+        case "On Coin": "Coin"
+        case "Both positions": "Both"
+        default: value.position ?? "—"
+        }
+        func row(_ source: Verdict.Source, short: Bool, samples: String) -> some View {
+            HStack(spacing:short ? 3 : 5) {
+                badge(source,short:short)
                 Text(position)
                 Spacer(minLength:0)
-                Text(longCount)
+                Text(samples)
             }
-            HStack(spacing:4) {
-                Text(position)
-                Spacer(minLength:0)
-                Text("n=\(count)")
-            }
-            Text("\(tiny) · \(count)").fontWidth(.condensed)
-            VStack(alignment:.leading,spacing:0) {
-                Text(tiny)
-                Text(count).fontWidth(.condensed)
+        }
+        return Group {
+            if let source = value.source {
+                ViewThatFits(in:.horizontal) {
+                    if size.width >= 168 {
+                        row(source,short:false,samples:"n=\(count)")
+                    }
+                    if size.width >= 130 {
+                        row(source,short:false,samples:count).fontWidth(.condensed)
+                    }
+                    if size.width >= 90 {
+                        row(source,short:true,samples:count).fontWidth(.condensed)
+                    }
+                    VStack(alignment:.leading,spacing:0) {
+                        HStack(spacing:3) { badge(source,short:true); Text(position) }
+                        Text(count).fontWidth(.condensed)
+                    }
+                }
+            } else {
+                Text("—")
             }
         }
         .font(.system(size:max(11,11*scale),weight:.regular))

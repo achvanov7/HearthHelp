@@ -90,8 +90,9 @@ import AppKit
             Stat(cardId:nil,dbfId:nil,cardName:pair.0.name,mulliganImpact:pair.0.impact,mulliganCount:pair.1)
         }
         let filters = GuruFilters(rank:model.selection.rank,period:.init("patch_37.2.2","37.2.2"),coin:false,minimum:50,allowPooling:true)
-        let subject = Subject(identity:Identity(name:hand.deck.name,deckcode:"",archetype:hand.deck.name),deckID:nil,filters:filters)
-        var mixed = Advice(Stats(deckId:nil,games:3000,updated:nil,opponentClass:"PRIEST",rows:Array(values.prefix(2)),filters:filters),for:hand)
+        let subject = Subject(identity:Identity(name:hand.deck.name,deckcode:"",archetype:hand.deck.name),deckID:12,filters:filters)
+        var mixed = Advice(Stats(deckId:12,games:3000,updated:nil,opponentClass:"PRIEST",rows:[values[0]],filters:filters),for:hand)
+        mixed.add(Stats(deckId:nil,games:4200,updated:nil,opponentClass:"PRIEST",rows:Array(values.prefix(2)),filters:filters))
         mixed.add(Stats(deckId:nil,games:5497,updated:nil,opponentClass:"PRIEST",rows:values,filters:filters.bothPositions))
         var offer = Offer(hand:hand,selection:model.selection,anyClass:false,example:true)
         func fixture() -> Model {
@@ -99,13 +100,16 @@ import AppKit
         }
         precondition(Verdict(mixed.cards[2]).call == "Replace")
         let labelsForHand = mixed.cards.map(Verdict.init)
+        precondition(labelsForHand.map(\.source) == [.deck,.archetype,.archetype])
         precondition(labelsForHand.map(\.samples) == [1197,442,1040])
         precondition(labelsForHand.map(\.position) == ["Going First","Going First","Both positions"])
         let coin = GuruFilters(rank:filters.rank,period:filters.period,coin:true,minimum:500)
         let thin = Advice(Stats(deckId:nil,games:1000,updated:nil,opponentClass:"PRIEST",rows:[values[1]],filters:coin),for:hand)
         let low = Verdict(thin.cards[1])
+        precondition(low.source == .archetype)
         precondition(low.samples == 442 && low.position == "On Coin" && low.call == "Low data" && low.impact == nil)
         let absent = Verdict(thin.cards[0])
+        precondition(absent.source == nil)
         precondition(absent.samples == nil && absent.position == nil && absent.call == "No data")
         let example = fixture()
         checkHeader(example)
